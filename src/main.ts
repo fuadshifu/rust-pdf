@@ -21,6 +21,7 @@ import {
   searchPdf,
   signPdf,
   splitPdf,
+  takeInitialFile,
   unlockPdf,
 } from "./api";
 import type {
@@ -1555,5 +1556,12 @@ getCurrentWebview()
         }
       }
     }
+  })
+  .catch(() => {});
+
+// Open PDF passed via Windows Explorer ("Open with" / double-click)
+takeInitialFile()
+  .then((path) => {
+    if (path) loadPdfPath(path);
   })
   .catch(() => {});

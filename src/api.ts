@@ -13,6 +13,10 @@ import type {
   WatermarkOptions,
 } from "./types";
 
+export async function takeInitialFile(): Promise<string | null> {
+  return invoke<string | null>("take_initial_file");
+}
+
 export async function openPdf(path: string, password?: string): Promise<DocumentInfo> {
   return invoke<DocumentInfo>("open_pdf", { path, password: password ?? null });
 }

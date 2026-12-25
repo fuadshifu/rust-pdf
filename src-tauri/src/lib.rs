@@ -8,8 +8,17 @@ use pdf_engine::{
     WatermarkOptions,
 };
 use pdf_ops::{CompressResult, PageNumberOptions, PdfMetadata, SignOptions};
+use std::path::Path;
+use std::sync::Mutex;
 use tauri::ipc::Response;
 use tauri::State;
+
+struct InitialFileState(Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_initial_file(state: State<'_, InitialFileState>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut g| g.take())
+}
 
 #[tauri::command]
 fn open_pdf(
@@ -201,12 +210,17 @@ fn protect_pdf(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = PdfEngine::new().expect("Gagal menginisialisasi PDFium engine");
+    let initial_pdf = std::env::args()
+        .skip(1)
+        .find(|arg| arg.to_lowercase().ends_with(".pdf") && Path::new(arg).exists());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(engine)
+        .manage(InitialFileState(Mutex::new(initial_pdf)))
         .invoke_handler(tauri::generate_handler![
+            take_initial_file,
             open_pdf,
             close_pdf,
             render_page,

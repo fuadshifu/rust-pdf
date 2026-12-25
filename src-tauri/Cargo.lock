@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "rust-pdf"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "image",
  "lopdf",
