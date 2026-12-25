@@ -1,21 +1,25 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   addPageNumbers,
   applyHighlights,
   applyWatermark,
+  cleanupTempPdf,
   closePdf,
   combinePdfs,
   compressPdf,
   extractAllText,
   getPageText,
   getPdfMetadata,
+  getTempPdfPath,
   imagesToPdf,
   openPdf,
   pdfToImages,
   protectPdf,
   renderPage,
+  saveFileCopy,
   saveOrganizedPages,
   savePdfBookmarks,
   savePdfMetadata,
@@ -30,6 +34,7 @@ import type {
   BookmarkItem,
   DocumentInfo,
   HighlightInput,
+  ImageToPdfOptions,
   PageNumberOptions,
   PageOp,
   PdfMetadata,
@@ -40,6 +45,8 @@ import type {
 
 interface TabState {
   info: DocumentInfo;
+  isTemp: boolean;
+  displayName: string;
   zoom: number;
   rotationDeg: number;
   currentPage: number;
@@ -77,6 +84,7 @@ const searchCount = $<HTMLSpanElement>("search-count");
 const btnModeHighlight = $<HTMLButtonElement>("btn-mode-highlight");
 const btnSaveHighlights = $<HTMLButtonElement>("btn-save-highlights");
 const btnSaveBm = $<HTMLButtonElement>("btn-save-bm");
+const btnSaveTab = $<HTMLButtonElement>("btn-save-tab");
 const modalBackdrop = $<HTMLDivElement>("modal-backdrop");
 const modalTitle = $<HTMLHeadingElement>("modal-title");
 const modalBody = $<HTMLDivElement>("modal-body");
@@ -118,7 +126,10 @@ async function openPdfDialog() {
   }
 }
 
-async function loadPdfPath(path: string) {
+async function loadPdfPath(
+  path: string,
+  opts?: { isTemp?: boolean; displayName?: string; password?: string }
+) {
   const existing = tabs.find(
     (t) => t.info.path.toLowerCase() === path.toLowerCase()
   );
@@ -127,10 +138,12 @@ async function loadPdfPath(path: string) {
     return;
   }
   try {
-    statusLeft.textContent = `Membuka ${path}...`;
-    const info = await openPdf(path);
+    statusLeft.textContent = `Membuka ${opts?.displayName ?? path}...`;
+    const info = await openPdf(path, opts?.password);
     const tab: TabState = {
       info,
+      isTemp: Boolean(opts?.isTemp),
+      displayName: opts?.displayName ?? info.file_name,
       zoom: 1.0,
       rotationDeg: 0,
       currentPage: 1,
@@ -147,9 +160,37 @@ async function loadPdfPath(path: string) {
     tabs.push(tab);
     switchTab(info.doc_id);
   } catch (err) {
+    const msg = String(err);
+    if (!opts?.password && /password/i.test(msg)) {
+      promptPdfPassword(path, opts);
+      return;
+    }
     toast(`Gagal membuka PDF: ${err}`, true);
     statusLeft.textContent = "Gagal membuka file";
   }
+}
+
+function promptPdfPassword(
+  path: string,
+  opts?: { isTemp?: boolean; displayName?: string }
+) {
+  const form = document.createElement("div");
+  form.className = "form-field";
+  form.innerHTML = `<label>PDF ini dilindungi password. Masukkan password untuk membukanya:</label><input id="open-pw" type="password" placeholder="Password PDF..." />`;
+  const openBtn = document.createElement("button");
+  openBtn.className = "btn btn-primary";
+  openBtn.textContent = "Buka PDF";
+  openBtn.onclick = async () => {
+    const pw = (form.querySelector("#open-pw") as HTMLInputElement).value;
+    closeModal();
+    await loadPdfPath(path, { ...opts, password: pw });
+  };
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.textContent = "Batal";
+  cancelBtn.onclick = closeModal;
+  openModal("PDF Terproteksi Password", form, [cancelBtn, openBtn]);
+  setTimeout(() => (form.querySelector("#open-pw") as HTMLInputElement)?.focus(), 50);
 }
 
 function switchTab(docId: string) {
@@ -165,6 +206,9 @@ async function removeTab(docId: string) {
   removed.pageUrls.forEach((u) => URL.revokeObjectURL(u));
   removed.thumbUrls.forEach((u) => URL.revokeObjectURL(u));
   await closePdf(docId).catch(() => {});
+  if (removed.isTemp) {
+    await cleanupTempPdf(removed.info.path).catch(() => {});
+  }
 
   if (activeTabId === docId) {
     activeTabId = tabs.length ? tabs[Math.max(0, idx - 1)].info.doc_id : null;
@@ -179,11 +223,29 @@ function renderTabsBar() {
     const item = document.createElement("div");
     item.className = `tab-item${tab.info.doc_id === activeTabId ? " active" : ""}`;
     item.onclick = () => switchTab(tab.info.doc_id);
+    // R3 Middle-Click (Chrome-style close tab)
+    item.addEventListener("mousedown", (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    item.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        removeTab(tab.info.doc_id);
+      }
+    });
+
+    if (tab.isTemp) {
+      const badge = document.createElement("span");
+      badge.className = "tab-temp-badge";
+      badge.textContent = "TEMP";
+      item.appendChild(badge);
+    }
 
     const title = document.createElement("span");
     title.className = "tab-title";
-    title.textContent = tab.info.file_name;
-    title.title = tab.info.path;
+    title.textContent = tab.displayName;
+    title.title = tab.isTemp ? `${tab.displayName} (Sementara — belum disimpan)` : tab.info.path;
 
     const closeBtn = document.createElement("button");
     closeBtn.className = "tab-close";
@@ -208,6 +270,7 @@ function renderActiveDocument() {
     bookmarkList.innerHTML = "";
     totalPagesLabel.textContent = "/ 0";
     statusLeft.textContent = "Siap";
+    btnSaveTab.classList.add("hidden");
     return;
   }
 
@@ -216,10 +279,11 @@ function renderActiveDocument() {
   zoomLabel.textContent = `${Math.round(tab.zoom * 100)}%`;
   inputPageNum.value = String(tab.currentPage);
   totalPagesLabel.textContent = `/ ${tab.info.page_count}`;
-  statusLeft.textContent = `${tab.info.path} • ${tab.info.page_count} halaman`;
+  statusLeft.textContent = `${tab.isTemp ? "[Sementara] " : ""}${tab.info.path} • ${tab.info.page_count} halaman`;
   btnModeHighlight.classList.toggle("active", tab.highlightMode);
   btnSaveHighlights.classList.toggle("hidden", tab.pendingHighlights.length === 0);
   btnSaveBm.classList.toggle("hidden", !tab.bookmarksDirty);
+  btnSaveTab.classList.toggle("hidden", !tab.isTemp);
 
   buildPagePlaceholders(tab);
   buildThumbnails(tab);
@@ -669,26 +733,115 @@ function showOrganizeModal() {
   };
 
   const btnExtractSel = document.createElement("button");
-  btnExtractSel.className = "btn btn-ghost btn-xs";
-  btnExtractSel.textContent = "Extract Terpilih ke PDF Baru";
+  btnExtractSel.className = "btn btn-primary btn-xs";
+  btnExtractSel.textContent = "Extract Terpilih → Tab Baru";
   btnExtractSel.onclick = async () => {
     const sel = items.filter((i) => i.selected);
     if (!sel.length) return toast("Pilih minimal 1 halaman untuk di-extract.", true);
-    const out = await save({
-      defaultPath: "Extracted.pdf",
-      filters: [{ name: "PDF Files", extensions: ["pdf"] }],
-    });
-    if (!out) return;
     const ops: PageOp[] = sel.map((s) => ({
       source_path: s.sourcePath,
       page_index: s.pageIndex,
       rotation_deg: s.rotationDeg,
     }));
     try {
-      await saveOrganizedPages(tab.info.path, ops, out);
-      toast("Halaman berhasil di-extract!");
+      const tempPath = await getTempPdfPath("Extract");
+      await saveOrganizedPages(tab.info.path, ops, tempPath);
+      closeModal();
+      await loadPdfPath(tempPath, {
+        isTemp: true,
+        displayName: `Extract_${tab.info.file_name}`,
+      });
+      toast(`${sel.length} halaman diekstrak ke tab sementara!`);
     } catch (err) {
       toast(`Gagal extract: ${err}`, true);
+    }
+  };
+
+  const btnInsertIntoOther = document.createElement("button");
+  btnInsertIntoOther.className = "btn btn-accent btn-xs";
+  btnInsertIntoOther.textContent = "Sisipkan ke PDF Lain...";
+  btnInsertIntoOther.onclick = async () => {
+    const sel = items.filter((i) => i.selected);
+    const chosen = sel.length ? sel : items;
+    const targetPath = await open({
+      multiple: false,
+      filters: [{ name: "PDF Files", extensions: ["pdf"] }],
+    });
+    if (!targetPath || Array.isArray(targetPath)) return;
+    try {
+      const targetInfo = await openPdf(targetPath);
+      await closePdf(targetInfo.doc_id);
+
+      const posForm = document.createElement("div");
+      posForm.className = "form-grid";
+      posForm.innerHTML = `
+        <div class="form-field" style="grid-column:1/-1;">
+          <label>PDF Tujuan: <strong>${targetInfo.file_name}</strong> (${targetInfo.page_count} halaman)</label>
+        </div>
+        <div class="form-field">
+          <label>Posisi Penyisipan</label>
+          <select id="ins-pos">
+            <option value="end">Di Akhir Dokumen</option>
+            <option value="start">Di Awal Dokumen</option>
+            <option value="after">Setelah Halaman ke-N</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label>Setelah Halaman ke- (jika pilih "Setelah")</label>
+          <input id="ins-after" type="number" value="1" min="1" max="${targetInfo.page_count}" />
+        </div>
+      `;
+
+      const goBtn = document.createElement("button");
+      goBtn.className = "btn btn-primary";
+      goBtn.textContent = "Sisipkan & Buka di Tab Baru";
+      goBtn.onclick = async () => {
+        const mode = (posForm.querySelector("#ins-pos") as HTMLSelectElement).value;
+        const afterN = Math.max(
+          1,
+          Math.min(
+            targetInfo.page_count,
+            Number((posForm.querySelector("#ins-after") as HTMLInputElement).value) || 1
+          )
+        );
+        const insertOps: PageOp[] = chosen.map((c) => ({
+          source_path: c.sourcePath ?? tab.info.path,
+          page_index: c.pageIndex,
+          rotation_deg: c.rotationDeg,
+        }));
+        const targetOps: PageOp[] = Array.from({ length: targetInfo.page_count }, (_, i) => ({
+          source_path: targetPath,
+          page_index: i,
+          rotation_deg: 0,
+        }));
+        let mergedOps: PageOp[];
+        if (mode === "start") {
+          mergedOps = [...insertOps, ...targetOps];
+        } else if (mode === "after") {
+          mergedOps = [
+            ...targetOps.slice(0, afterN),
+            ...insertOps,
+            ...targetOps.slice(afterN),
+          ];
+        } else {
+          mergedOps = [...targetOps, ...insertOps];
+        }
+        const tempPath = await getTempPdfPath("Inserted");
+        await saveOrganizedPages(targetPath, mergedOps, tempPath);
+        closeModal();
+        await loadPdfPath(tempPath, {
+          isTemp: true,
+          displayName: `Merged_${targetInfo.file_name}`,
+        });
+        toast(`${chosen.length} halaman berhasil disisipkan ke tab baru!`);
+      };
+      const backBtn = document.createElement("button");
+      backBtn.className = "btn btn-ghost";
+      backBtn.textContent = "Batal";
+      backBtn.onclick = closeModal;
+      openModal("Sisipkan Halaman ke PDF Lain", posForm, [backBtn, goBtn]);
+    } catch (err) {
+      toast(`Gagal membaca PDF tujuan: ${err}`, true);
     }
   };
 
@@ -720,7 +873,7 @@ function showOrganizeModal() {
     }
   };
 
-  actionBar.append(btnInsertPdf, btnExtractSel, btnDeleteSel);
+  actionBar.append(btnInsertPdf, btnExtractSel, btnInsertIntoOther, btnDeleteSel);
   container.append(actionBar, grid);
   renderGrid();
 
@@ -769,7 +922,7 @@ function showWatermarkModal() {
   form.innerHTML = `
     <div class="form-field" style="grid-column:1/-1;">
       <label>Teks Watermark</label>
-      <input id="wm-text" type="text" value="RAHASIA - MAS FUAD" />
+      <input id="wm-text" type="text" value="" placeholder="Masukkan teks watermark..." />
     </div>
     <div class="form-field">
       <label>Ukuran Font (pt)</label>
@@ -937,9 +1090,32 @@ async function showSplitModal() {
       <input id="sp-param" type="text" value="1" />
     </div>
   `;
+  const splitTempBtn = document.createElement("button");
+  splitTempBtn.className = "btn btn-primary";
+  splitTempBtn.textContent = "Pisah ke Tab Baru (Temp)";
+  splitTempBtn.onclick = async () => {
+    const mode = (form.querySelector("#sp-mode") as HTMLSelectElement).value as "every_n" | "ranges";
+    const param = (form.querySelector("#sp-param") as HTMLInputElement).value;
+    try {
+      const sampleTemp = await getTempPdfPath("Split");
+      const tempDir = sampleTemp.replace(/\.pdf$/i, "");
+      const files = await splitPdf(src, mode, param, tempDir);
+      closeModal();
+      for (let i = 0; i < files.length; i++) {
+        await loadPdfPath(files[i], {
+          isTemp: true,
+          displayName: `Split_Part${i + 1}.pdf`,
+        });
+      }
+      toast(`Berhasil dipisah menjadi ${files.length} tab sementara!`);
+    } catch (err) {
+      toast(`Gagal split: ${err}`, true);
+    }
+  };
+
   const runBtn = document.createElement("button");
-  runBtn.className = "btn btn-primary";
-  runBtn.textContent = "Pilih Folder & Pisahkan";
+  runBtn.className = "btn btn-ghost";
+  runBtn.textContent = "Simpan ke Folder...";
   runBtn.onclick = async () => {
     const outDir = await open({ directory: true, multiple: false });
     if (!outDir || Array.isArray(outDir)) return;
@@ -957,7 +1133,7 @@ async function showSplitModal() {
   cancelBtn.className = "btn btn-ghost";
   cancelBtn.textContent = "Batal";
   cancelBtn.onclick = closeModal;
-  openModal("Pisah PDF (Split)", form, [cancelBtn, runBtn]);
+  openModal("Pisah PDF (Split)", form, [cancelBtn, runBtn, splitTempBtn]);
 }
 
 async function showCompressModal() {
@@ -1040,21 +1216,156 @@ async function showPdfToImagesModal() {
 }
 
 async function showImagesToPdfModal() {
-  const picked = await open({
-    multiple: true,
-    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],
+  const imgs: string[] = [];
+  const wrap = document.createElement("div");
+  wrap.style.display = "flex";
+  wrap.style.flexDirection = "column";
+  wrap.style.gap = "12px";
+
+  const optsForm = document.createElement("div");
+  optsForm.className = "form-grid";
+  optsForm.innerHTML = `
+    <div class="form-field">
+      <label>Ukuran Halaman</label>
+      <select id="i2p-size">
+        <option value="a4" selected>A4 (Standar Dokumen)</option>
+        <option value="letter">Letter</option>
+        <option value="fit">Pas Ukuran Gambar</option>
+      </select>
+    </div>
+    <div class="form-field">
+      <label>Orientasi</label>
+      <select id="i2p-orient">
+        <option value="auto" selected>Otomatis (Sesuai Foto)</option>
+        <option value="portrait">Portrait (Tegak)</option>
+        <option value="landscape">Landscape (Mendatar)</option>
+      </select>
+    </div>
+    <div class="form-field" style="grid-column:1/-1;">
+      <label>Margin Halaman</label>
+      <select id="i2p-margin">
+        <option value="20" selected>Tipis (20 pt)</option>
+        <option value="0">Tanpa Margin (Full Page)</option>
+        <option value="36">Standar (36 pt)</option>
+      </select>
+    </div>
+  `;
+
+  const listEl = document.createElement("div");
+  listEl.className = "file-list";
+
+  const renderList = () => {
+    listEl.innerHTML = "";
+    if (!imgs.length) {
+      listEl.innerHTML = `<p style="color:var(--text-secondary);">Belum ada gambar/foto dipilih. Klik "+ Tambah Gambar / Foto" di atas.</p>`;
+      return;
+    }
+    imgs.forEach((f, idx) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      const nameSpan = document.createElement("span");
+      nameSpan.style.overflow = "hidden";
+      nameSpan.style.textOverflow = "ellipsis";
+      nameSpan.style.whiteSpace = "nowrap";
+      nameSpan.textContent = `${idx + 1}. ${f}`;
+      row.appendChild(nameSpan);
+
+      const actions = document.createElement("div");
+      actions.style.display = "flex";
+      actions.style.gap = "4px";
+      const up = document.createElement("button");
+      up.className = "btn-icon";
+      up.textContent = "↑";
+      up.onclick = () => {
+        if (idx > 0) {
+          [imgs[idx - 1], imgs[idx]] = [imgs[idx], imgs[idx - 1]];
+          renderList();
+        }
+      };
+      const down = document.createElement("button");
+      down.className = "btn-icon";
+      down.textContent = "↓";
+      down.onclick = () => {
+        if (idx < imgs.length - 1) {
+          [imgs[idx + 1], imgs[idx]] = [imgs[idx], imgs[idx + 1]];
+          renderList();
+        }
+      };
+      const rm = document.createElement("button");
+      rm.className = "btn-icon";
+      rm.textContent = "✕";
+      rm.onclick = () => {
+        imgs.splice(idx, 1);
+        renderList();
+      };
+      actions.append(up, down, rm);
+      row.appendChild(actions);
+      listEl.appendChild(row);
+    });
+  };
+
+  const addBtn = document.createElement("button");
+  addBtn.className = "btn btn-ghost";
+  addBtn.textContent = "+ Tambah Gambar / Foto (JPG, PNG, WebP)";
+  addBtn.onclick = async () => {
+    const picked = await open({
+      multiple: true,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    });
+    if (!picked) return;
+    const arr = Array.isArray(picked) ? picked : [picked];
+    imgs.push(...arr);
+    renderList();
+  };
+
+  renderList();
+  wrap.append(optsForm, addBtn, listEl);
+
+  const readOpts = (): ImageToPdfOptions => ({
+    page_size: (optsForm.querySelector("#i2p-size") as HTMLSelectElement).value as ImageToPdfOptions["page_size"],
+    orientation: (optsForm.querySelector("#i2p-orient") as HTMLSelectElement).value as ImageToPdfOptions["orientation"],
+    margin_pt: Number((optsForm.querySelector("#i2p-margin") as HTMLSelectElement).value),
   });
-  if (!picked) return;
-  const imgs = Array.isArray(picked) ? picked : [picked];
-  const out = await save({ defaultPath: "Images.pdf", filters: [{ name: "PDF Files", extensions: ["pdf"] }] });
-  if (!out) return;
-  try {
-    await imagesToPdf(imgs, out);
-    toast(`Berhasil membuat PDF dari ${imgs.length} gambar!`);
-    await loadPdfPath(out);
-  } catch (err) {
-    toast(`Gagal Gambar ke PDF: ${err}`, true);
-  }
+
+  const tempBtn = document.createElement("button");
+  tempBtn.className = "btn btn-primary";
+  tempBtn.textContent = "Buat & Buka di Tab Baru (Temp)";
+  tempBtn.onclick = async () => {
+    if (!imgs.length) return toast("Pilih minimal 1 gambar/foto.", true);
+    try {
+      const tempPath = await getTempPdfPath("FotoToPDF");
+      await imagesToPdf(imgs, tempPath, readOpts());
+      closeModal();
+      await loadPdfPath(tempPath, { isTemp: true, displayName: "Foto_ke_PDF.pdf" });
+      toast(`PDF dibuat dari ${imgs.length} gambar di tab sementara!`);
+    } catch (err) {
+      toast(`Gagal Gambar ke PDF: ${err}`, true);
+    }
+  };
+
+  const saveBtn = document.createElement("button");
+  saveBtn.className = "btn btn-ghost";
+  saveBtn.textContent = "Simpan ke PDF...";
+  saveBtn.onclick = async () => {
+    if (!imgs.length) return toast("Pilih minimal 1 gambar/foto.", true);
+    const out = await save({ defaultPath: "Foto_ke_PDF.pdf", filters: [{ name: "PDF Files", extensions: ["pdf"] }] });
+    if (!out) return;
+    try {
+      await imagesToPdf(imgs, out, readOpts());
+      closeModal();
+      toast(`Berhasil membuat PDF dari ${imgs.length} gambar!`);
+      await loadPdfPath(out);
+    } catch (err) {
+      toast(`Gagal Gambar ke PDF: ${err}`, true);
+    }
+  };
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.textContent = "Batal";
+  cancelBtn.onclick = closeModal;
+
+  openModal("Buat PDF dari Gambar / Foto", wrap, [cancelBtn, saveBtn, tempBtn]);
 }
 
 async function showProtectModal() {
@@ -1205,8 +1516,10 @@ async function showSignModal() {
   ctx.lineWidth = 3;
   ctx.lineCap = "round";
   let drawing = false;
+  let hasDrawn = false;
   canvas.onpointerdown = (e) => {
     drawing = true;
+    hasDrawn = true;
     const r = canvas.getBoundingClientRect();
     ctx.beginPath();
     ctx.moveTo(((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height);
@@ -1222,12 +1535,19 @@ async function showSignModal() {
   const clearBtn = document.createElement("button");
   clearBtn.className = "btn btn-ghost";
   clearBtn.textContent = "Bersihkan";
-  clearBtn.onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+  clearBtn.onclick = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    hasDrawn = false;
+  };
 
   const saveBtn = document.createElement("button");
   saveBtn.className = "btn btn-primary";
   saveBtn.textContent = "Tempel & Simpan PDF";
   saveBtn.onclick = async () => {
+    if (!hasDrawn) {
+      toast("Silakan gambar tanda tangan terlebih dahulu.", true);
+      return;
+    }
     const out = await save({ defaultPath: "Signed.pdf", filters: [{ name: "PDF Files", extensions: ["pdf"] }] });
     if (!out) return;
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
@@ -1418,7 +1738,107 @@ inputPageNum.onchange = () => {
   scrollToPage(n);
 };
 
-$("btn-print").onclick = () => window.print();
+async function printActivePdf() {
+  const tab = getActiveTab();
+  if (!tab) return toast("Buka file PDF terlebih dahulu.", true);
+  toast(`Menyiapkan ${tab.info.page_count} halaman untuk dicetak...`);
+  const wrappers = Array.from(pagesContainer.querySelectorAll<HTMLDivElement>(".page-wrapper"));
+  for (let i = 0; i < wrappers.length; i++) {
+    await ensurePageRendered(tab, i, wrappers[i]);
+  }
+  await new Promise((r) => setTimeout(r, 120));
+  window.print();
+}
+
+async function saveActiveTab() {
+  const tab = getActiveTab();
+  if (!tab) return;
+  const out = await save({
+    defaultPath: tab.displayName,
+    filters: [{ name: "PDF Files", extensions: ["pdf"] }],
+  });
+  if (!out) return;
+  try {
+    await saveFileCopy(tab.info.path, out);
+    toast("File PDF berhasil disimpan!");
+    if (tab.isTemp) {
+      const oldPath = tab.info.path;
+      await removeTab(tab.info.doc_id);
+      await cleanupTempPdf(oldPath).catch(() => {});
+      await loadPdfPath(out);
+    }
+  } catch (err) {
+    toast(`Gagal menyimpan PDF: ${err}`, true);
+  }
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+async function checkForUpdates() {
+  const current = await getVersion().catch(() => "1.1.3");
+  const body = document.createElement("div");
+  body.style.display = "flex";
+  body.style.flexDirection = "column";
+  body.style.gap = "10px";
+  body.textContent = `Versi terpasang: v${current}. Sedang memeriksa rilis terbaru di GitHub...`;
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "btn btn-ghost";
+  closeBtn.textContent = "Tutup";
+  closeBtn.onclick = closeModal;
+
+  openModal("Cek Pembaruan Rust-PDF", body, [closeBtn]);
+
+  try {
+    const res = await fetch("https://api.github.com/repos/fuadshifu/rust-pdf/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (res.status === 404) {
+      body.textContent = `Anda menggunakan Rust-PDF v${current}. Belum ada rilis publik baru di GitHub saat ini.`;
+      return;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const latestTag: string = data.tag_name || "";
+    const latestUrl: string = data.html_url || "https://pdf.masfuad.my.id";
+    if (compareSemver(latestTag, current) > 0) {
+      body.innerHTML = "";
+      const p = document.createElement("p");
+      p.textContent = `Versi baru tersedia: ${latestTag} (Anda memakai v${current}).`;
+      const notes = document.createElement("p");
+      notes.style.color = "var(--text-secondary)";
+      notes.textContent = data.body || "Pembaruan fitur dan perbaikan bug.";
+      const dlLink = document.createElement("a");
+      dlLink.href = latestUrl;
+      dlLink.target = "_blank";
+      dlLink.rel = "noopener";
+      dlLink.className = "btn btn-primary";
+      dlLink.textContent = `Unduh ${latestTag} di GitHub`;
+      body.append(p, notes, dlLink);
+    } else {
+      body.textContent = `Anda sudah menggunakan versi terbaru (v${current}).`;
+    }
+  } catch (err) {
+    body.textContent = `Tidak dapat terhubung ke server pembaruan (${err}). Versi saat ini: v${current}.`;
+  }
+}
+
+getVersion()
+  .then((v) => {
+    $("app-version-label").textContent = `v${v}`;
+  })
+  .catch(() => {});
+
+$("btn-check-update").onclick = checkForUpdates;
+btnSaveTab.onclick = saveActiveTab;
+$("btn-print").onclick = printActivePdf;
 
 // Highlight mode & save
 btnModeHighlight.onclick = async () => {
@@ -1540,7 +1960,7 @@ $("btn-search-prev").onclick = () => {
   scrollToPage(tab.searchMatches[tab.activeMatchIndex].page_index + 1);
 };
 
-// Keyboard shortcuts
+// Keyboard shortcuts (Chrome-style)
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === "o") {
     e.preventDefault();
@@ -1549,6 +1969,24 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     inputSearch.focus();
     inputSearch.select();
+  } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveActiveTab();
+  } else if (e.ctrlKey && e.key.toLowerCase() === "p") {
+    e.preventDefault();
+    printActivePdf();
+  } else if (e.ctrlKey && e.key.toLowerCase() === "w") {
+    e.preventDefault();
+    if (activeTabId) removeTab(activeTabId);
+  } else if (e.ctrlKey && e.key === "Tab") {
+    e.preventDefault();
+    if (tabs.length > 1 && activeTabId) {
+      const curIdx = tabs.findIndex((t) => t.info.doc_id === activeTabId);
+      const nextIdx = e.shiftKey
+        ? (curIdx - 1 + tabs.length) % tabs.length
+        : (curIdx + 1) % tabs.length;
+      switchTab(tabs[nextIdx].info.doc_id);
+    }
   } else if (e.key === "Escape") {
     closeModal();
   }

@@ -4,6 +4,7 @@ import type {
   CompressResult,
   DocumentInfo,
   HighlightInput,
+  ImageToPdfOptions,
   PageNumberOptions,
   PageOp,
   PdfMetadata,
@@ -15,6 +16,18 @@ import type {
 
 export async function takeInitialFile(): Promise<string | null> {
   return invoke<string | null>("take_initial_file");
+}
+
+export async function getTempPdfPath(prefix: string): Promise<string> {
+  return invoke<string>("get_temp_pdf_path", { prefix });
+}
+
+export async function saveFileCopy(sourcePath: string, destPath: string): Promise<void> {
+  return invoke("save_file_copy", { sourcePath, destPath });
+}
+
+export async function cleanupTempPdf(path: string): Promise<void> {
+  return invoke("cleanup_temp_pdf", { path });
 }
 
 export async function openPdf(path: string, password?: string): Promise<DocumentInfo> {
@@ -129,9 +142,10 @@ export async function savePdfBookmarks(
 
 export async function imagesToPdf(
   imagePaths: string[],
-  outputPath: string
+  outputPath: string,
+  options?: ImageToPdfOptions
 ): Promise<void> {
-  return invoke("images_to_pdf", { imagePaths, outputPath });
+  return invoke("images_to_pdf", { imagePaths, outputPath, options: options ?? null });
 }
 
 export async function compressPdf(

@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["dmg", "app"],
+    "resources": ["resources/libpdfium.dylib"]
+  }
+}

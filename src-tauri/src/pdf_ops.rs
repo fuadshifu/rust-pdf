@@ -385,10 +385,25 @@ fn append_page_content(doc: &mut Document, page_id: ObjectId, stream_id: ObjectI
     }
 }
 
-pub fn images_to_pdf(image_paths: &[String], output_path: &str) -> AppResult<()> {
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImageToPdfOptions {
+    pub page_size: String,
+    pub orientation: String,
+    pub margin_pt: f32,
+}
+
+pub fn images_to_pdf(
+    image_paths: &[String],
+    output_path: &str,
+    options: Option<&ImageToPdfOptions>,
+) -> AppResult<()> {
     if image_paths.is_empty() {
         return Err(AppError::InvalidInput("Pilih minimal 1 gambar.".into()));
     }
+
+    let page_size = options.map(|o| o.page_size.as_str()).unwrap_or("fit");
+    let orientation = options.map(|o| o.orientation.as_str()).unwrap_or("auto");
+    let margin = options.map(|o| o.margin_pt.clamp(0.0, 72.0)).unwrap_or(0.0);
 
     let mut doc = Document::with_version("1.5");
     let pages_id = doc.new_object_id();
@@ -418,9 +433,36 @@ pub fn images_to_pdf(image_paths: &[String], output_path: &str) -> AppResult<()>
             jpg_buf,
         ));
 
-        // Fit image nicely into point dimensions (72 DPI capped to max 842pt)
-        let pw = (w_px as f32 * 0.75).clamp(200.0, 1200.0);
-        let ph = pw * (h_px as f32 / w_px.max(1) as f32);
+        let aspect = w_px.max(1) as f32 / h_px.max(1) as f32;
+        let (pw, ph) = match page_size {
+            "a4" | "letter" => {
+                let (base_w, base_h) = if page_size == "letter" {
+                    (612.0_f32, 792.0_f32)
+                } else {
+                    (595.28_f32, 841.89_f32)
+                };
+                let use_landscape = match orientation {
+                    "landscape" => true,
+                    "portrait" => false,
+                    _ => w_px > h_px,
+                };
+                if use_landscape { (base_h, base_w) } else { (base_w, base_h) }
+            }
+            _ => {
+                let w = (w_px as f32 * 0.75).clamp(200.0, 1200.0);
+                (w + margin * 2.0, (w / aspect) + margin * 2.0)
+            }
+        };
+
+        let avail_w = (pw - margin * 2.0).max(50.0);
+        let avail_h = (ph - margin * 2.0).max(50.0);
+        let (draw_w, draw_h) = if avail_w / avail_h > aspect {
+            (avail_h * aspect, avail_h)
+        } else {
+            (avail_w, avail_w / aspect)
+        };
+        let draw_x = (pw - draw_w) * 0.5;
+        let draw_y = (ph - draw_h) * 0.5;
 
         let content = Content {
             operations: vec![
@@ -428,12 +470,12 @@ pub fn images_to_pdf(image_paths: &[String], output_path: &str) -> AppResult<()>
                 Operation::new(
                     "cm",
                     vec![
-                        Object::Real(pw),
+                        Object::Real(draw_w),
                         Object::Real(0.0),
                         Object::Real(0.0),
-                        Object::Real(ph),
-                        Object::Real(0.0),
-                        Object::Real(0.0),
+                        Object::Real(draw_h),
+                        Object::Real(draw_x),
+                        Object::Real(draw_y),
                     ],
                 ),
                 Operation::new("Do", vec![Object::Name(b"Im0".to_vec())]),

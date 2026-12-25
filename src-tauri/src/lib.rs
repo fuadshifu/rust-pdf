@@ -1,23 +1,56 @@
 mod error;
 mod pdf_engine;
 mod pdf_ops;
+#[cfg(test)]
+mod audit_tests;
 
 use error::AppResult;
 use pdf_engine::{
     BookmarkInput, DocumentInfo, HighlightInput, PageOp, PdfEngine, SearchMatch, TextSegment,
     WatermarkOptions,
 };
-use pdf_ops::{CompressResult, PageNumberOptions, PdfMetadata, SignOptions};
+use pdf_ops::{CompressResult, ImageToPdfOptions, PageNumberOptions, PdfMetadata, SignOptions};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::Response;
 use tauri::{Emitter, Manager, State};
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 struct InitialFileState(Mutex<Option<String>>);
 
 #[tauri::command]
 fn take_initial_file(state: State<'_, InitialFileState>) -> Option<String> {
     state.0.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
+fn get_temp_pdf_path(prefix: String) -> AppResult<String> {
+    let dir = std::env::temp_dir().join("rust-pdf-tmp");
+    std::fs::create_dir_all(&dir)?;
+    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let safe_prefix: String = prefix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let name = if safe_prefix.is_empty() { "doc" } else { &safe_prefix };
+    Ok(dir.join(format!("{name}_{n}.pdf")).to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn save_file_copy(source_path: String, dest_path: String) -> AppResult<()> {
+    std::fs::copy(&source_path, &dest_path)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn cleanup_temp_pdf(path: String) -> AppResult<()> {
+    let p = Path::new(&path);
+    if p.exists() && path.contains("rust-pdf-tmp") {
+        let _ = std::fs::remove_file(p);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -152,8 +185,12 @@ fn save_pdf_bookmarks(
 }
 
 #[tauri::command]
-fn images_to_pdf(image_paths: Vec<String>, output_path: String) -> AppResult<()> {
-    pdf_ops::images_to_pdf(&image_paths, &output_path)
+fn images_to_pdf(
+    image_paths: Vec<String>,
+    output_path: String,
+    options: Option<ImageToPdfOptions>,
+) -> AppResult<()> {
+    pdf_ops::images_to_pdf(&image_paths, &output_path, options.as_ref())
 }
 
 #[tauri::command]
@@ -234,6 +271,9 @@ pub fn run() {
         .manage(InitialFileState(Mutex::new(initial_pdf)))
         .invoke_handler(tauri::generate_handler![
             take_initial_file,
+            get_temp_pdf_path,
+            save_file_copy,
+            cleanup_temp_pdf,
             open_pdf,
             close_pdf,
             render_page,

@@ -416,16 +416,25 @@ impl PdfEngine {
 }
 
 fn bind_pdfium() -> AppResult<Pdfium> {
+    #[cfg(target_os = "windows")]
+    let lib_name = "pdfium.dll";
+    #[cfg(target_os = "macos")]
+    let lib_name = "libpdfium.dylib";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let lib_name = "libpdfium.so";
+
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("pdfium.dll"));
-            candidates.push(dir.join("resources").join("pdfium.dll"));
+            candidates.push(dir.join(lib_name));
+            candidates.push(dir.join("resources").join(lib_name));
+            candidates.push(dir.join("../Resources").join(lib_name));
+            candidates.push(dir.join("../Resources/resources").join(lib_name));
         }
     }
-    candidates.push(PathBuf::from("pdfium.dll"));
-    candidates.push(PathBuf::from("resources/pdfium.dll"));
-    candidates.push(PathBuf::from("src-tauri/pdfium.dll"));
+    candidates.push(PathBuf::from(lib_name));
+    candidates.push(PathBuf::from("resources").join(lib_name));
+    candidates.push(PathBuf::from("src-tauri").join(lib_name));
 
     for path in candidates {
         if path.exists() {
@@ -435,9 +444,10 @@ fn bind_pdfium() -> AppResult<Pdfium> {
         }
     }
 
-    Pdfium::bind_to_system_library()
+    Pdfium::bind_to_library(lib_name)
+        .or_else(|_| Pdfium::bind_to_system_library())
         .map(Pdfium::new)
-        .map_err(|e| AppError::Pdf(format!("Gagal memuat pdfium.dll: {e}")))
+        .map_err(|e| AppError::Pdf(format!("Gagal memuat {lib_name}: {e}")))
 }
 
 fn handle_open<'a>(
@@ -447,17 +457,19 @@ fn handle_open<'a>(
     password: Option<&str>,
 ) -> AppResult<DocumentInfo> {
     let doc = if let Some(pw) = password {
-        let unlocked = pdfium
-            .load_pdf_from_file(path, Some(pw))
-            .map_err(|e| AppError::Pdf(format!("Password salah atau gagal membuka PDF '{path}': {e}")))?;
-        unlocked
-            .save_to_bytes()
-            .map_err(|e| AppError::Pdf(format!("Gagal memproses PDF terenkripsi: {e}")))
-            .and_then(|bytes| {
-                pdfium
-                    .load_pdf_from_byte_vec(bytes, None)
-                    .map_err(|e| AppError::Pdf(format!("Gagal memuat PDF: {e}")))
-            })?
+        let mut ldoc = lopdf::Document::load(path)
+            .map_err(|e| AppError::Pdf(format!("Gagal membuka PDF '{path}': {e}")))?;
+        if ldoc.is_encrypted() {
+            ldoc.decrypt(pw)
+                .map_err(|e| AppError::Pdf(format!("Password salah: {e}")))?;
+            ldoc.trailer.remove(b"Encrypt");
+        }
+        let mut buf = Vec::new();
+        ldoc.save_to(&mut buf)
+            .map_err(|e| AppError::Pdf(format!("Gagal memproses PDF terenkripsi: {e}")))?;
+        pdfium
+            .load_pdf_from_byte_vec(buf, None)
+            .map_err(|e| AppError::Pdf(format!("Gagal memuat PDF: {e}")))?
     } else {
         pdfium
             .load_pdf_from_file(path, None)
@@ -797,6 +809,7 @@ fn split_document(
     }
 
     let mut created = Vec::with_capacity(groups.len());
+    std::fs::create_dir_all(output_dir)?;
     for (idx, (start, end)) in groups.iter().enumerate() {
         let mut out_doc = pdfium
             .create_new_pdf()
@@ -878,15 +891,19 @@ fn extract_text_file(pdfium: &Pdfium, source_path: &str, output_path: &str) -> A
 }
 
 fn unlock_document(
-    pdfium: &Pdfium,
+    _pdfium: &Pdfium,
     source_path: &str,
     password: &str,
     output_path: &str,
 ) -> AppResult<()> {
-    let doc = pdfium
-        .load_pdf_from_file(source_path, Some(password))
-        .map_err(|e| AppError::Pdf(format!("Password salah atau gagal membuka PDF: {e}")))?;
-    doc.save_to_file(output_path)
+    let mut doc = lopdf::Document::load(source_path)
+        .map_err(|e| AppError::Pdf(format!("Gagal membuka PDF: {e}")))?;
+    if doc.is_encrypted() {
+        doc.decrypt(password)
+            .map_err(|e| AppError::Pdf(format!("Password salah atau gagal dekripsi: {e}")))?;
+        doc.trailer.remove(b"Encrypt");
+    }
+    doc.save(output_path)
         .map_err(|e| AppError::Pdf(format!("Gagal menyimpan PDF tanpa password: {e}")))?;
     Ok(())
 }

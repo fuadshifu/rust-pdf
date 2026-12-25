@@ -90,3 +90,9 @@ export interface PdfMetadata {
   subject: string;
   keywords: string;
 }
+
+export interface ImageToPdfOptions {
+  page_size: "fit" | "a4" | "letter";
+  orientation: "auto" | "portrait" | "landscape";
+  margin_pt: number;
+}

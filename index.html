@@ -104,6 +104,7 @@
             </svg>
             <span>Cetak</span>
           </button>
+          <button id="btn-save-tab" class="btn btn-primary btn-xs hidden" title="Simpan Tab Sementara ke File PDF (Ctrl+S)">Simpan PDF</button>
         </div>
 
         <div class="tool-spacer"></div>
@@ -173,7 +174,12 @@
       <!-- Status Bar -->
       <footer class="statusbar">
         <span id="status-left">Siap</span>
-        <span class="status-brand">Rust-PDF • Dikembangkan oleh Mas Fuad</span>
+        <div class="status-right">
+          <button id="btn-check-update" class="status-update-btn" title="Cek Versi &amp; Pembaruan via GitHub">
+            <span id="app-version-label">v1.1.3</span> • Cek Pembaruan
+          </button>
+          <span class="status-brand">Rust-PDF • Dikembangkan oleh Mas Fuad</span>
+        </div>
       </footer>
     </div>
 

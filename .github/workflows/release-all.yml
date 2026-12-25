@@ -1,0 +1,98 @@
+name: Release Multi-Platform (macOS & Android)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0.0)"
+        required: true
+        default: "v1.0.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            pdfium_asset: pdfium-mac-arm64.tgz
+            dmg_name: Rust-PDF_1.0.0_aarch64.dmg
+          - target: x86_64-apple-darwin
+            pdfium_asset: pdfium-mac-x64.tgz
+            dmg_name: Rust-PDF_1.0.0_x64.dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install npm deps
+        run: npm ci
+      - name: Download PDFium for macOS (${{ matrix.target }})
+        run: |
+          mkdir -p src-tauri/resources
+          URL=$(curl -s https://api.github.com/repos/bblanchon/pdfium-binaries/releases/latest | grep "browser_download_url.*${{ matrix.pdfium_asset }}" | cut -d '"' -f 4)
+          curl -L "$URL" -o /tmp/pdfium.tgz
+          tar -xzf /tmp/pdfium.tgz -C /tmp lib/libpdfium.dylib
+          cp /tmp/lib/libpdfium.dylib src-tauri/resources/libpdfium.dylib
+      - name: Build macOS DMG
+        run: npx tauri build --target ${{ matrix.target }} --config src-tauri/tauri.macos.conf.json
+      - name: Upload DMG to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          DMG=$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -name "*.dmg" | head -n 1)
+          cp "$DMG" "/tmp/${{ matrix.dmg_name }}"
+          gh release upload "$TAG" "/tmp/${{ matrix.dmg_name }}" --clobber
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK & Rust targets
+        run: |
+          sdkmanager "ndk;27.2.12479018" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: Install npm deps
+        run: npm ci
+      - name: Initialize Tauri Android & Bundle PDFium
+        run: |
+          npx tauri android init --ci
+          URL=$(curl -s https://api.github.com/repos/bblanchon/pdfium-binaries/releases/latest | grep "browser_download_url.*pdfium-android.tgz" | cut -d '"' -f 4)
+          curl -L "$URL" -o /tmp/pdfium-android.tgz
+          mkdir -p /tmp/pdfium-android src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a
+          tar -xzf /tmp/pdfium-android.tgz -C /tmp/pdfium-android
+          cp /tmp/pdfium-android/arm64-v8a/lib/libpdfium.so src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so || cp $(find /tmp/pdfium-android -path "*arm64-v8a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
+          cp /tmp/pdfium-android/armeabi-v7a/lib/libpdfium.so src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so || cp $(find /tmp/pdfium-android -path "*armeabi-v7a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so
+      - name: Build Android APK
+        run: npx tauri android build --apk --config src-tauri/tauri.android.conf.json
+      - name: Upload APK to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          cp "$APK" /tmp/Rust-PDF_1.0.0_universal.apk
+          gh release upload "$TAG" /tmp/Rust-PDF_1.0.0_universal.apk --clobber
