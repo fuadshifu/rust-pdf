@@ -1,4 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   addPageNumbers,
@@ -118,6 +119,13 @@ async function openPdfDialog() {
 }
 
 async function loadPdfPath(path: string) {
+  const existing = tabs.find(
+    (t) => t.info.path.toLowerCase() === path.toLowerCase()
+  );
+  if (existing) {
+    switchTab(existing.info.doc_id);
+    return;
+  }
   try {
     statusLeft.textContent = `Membuka ${path}...`;
     const info = await openPdf(path);
@@ -1565,3 +1573,8 @@ takeInitialFile()
     if (path) loadPdfPath(path);
   })
   .catch(() => {});
+
+// Open subsequent PDFs in a new tab of the same window (Single Instance)
+listen<string>("open-pdf-external", (event) => {
+  if (event.payload) loadPdfPath(event.payload);
+}).catch(() => {});

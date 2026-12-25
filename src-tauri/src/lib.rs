@@ -11,7 +11,7 @@ use pdf_ops::{CompressResult, PageNumberOptions, PdfMetadata, SignOptions};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::ipc::Response;
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 
 struct InitialFileState(Mutex<Option<String>>);
 
@@ -215,6 +215,19 @@ pub fn run() {
         .find(|arg| arg.to_lowercase().ends_with(".pdf") && Path::new(arg).exists());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            if let Some(pdf_path) = args
+                .iter()
+                .skip(1)
+                .find(|arg| arg.to_lowercase().ends_with(".pdf") && Path::new(arg).exists())
+            {
+                let _ = app.emit("open-pdf-external", pdf_path.clone());
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(engine)
