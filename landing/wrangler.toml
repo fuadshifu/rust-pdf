@@ -1,0 +1,10 @@
+name = "rust-pdf-landing"
+account_id = "14641250d75a71a5af6fc7bbe67a991f"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+routes = [
+  { pattern = "pdf.masfuad.my.id", custom_domain = true }
+]

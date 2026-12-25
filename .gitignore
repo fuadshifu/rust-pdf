@@ -1,0 +1,20 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+release/
+*.log
+
+# Rust & Tauri Artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/pdfium.dll
+src-tauri/resources/pdfium.dll
+
+# Cloudflare Wrangler
+landing/.wrangler/
+.wrangler/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/

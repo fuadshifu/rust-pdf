@@ -1,0 +1,32 @@
+[package]
+name = "rust-pdf"
+version = "1.1.1"
+description = "Rust-PDF — Pembaca & Editor PDF Ringan Karya Mas Fuad"
+authors = ["Mas Fuad"]
+edition = "2021"
+
+[lib]
+name = "rust_pdf_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pdfium-render = "0.8"
+lopdf = "0.34"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+md-5 = "0.10"
+thiserror = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

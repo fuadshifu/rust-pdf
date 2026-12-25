@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rust-PDF — Pembaca &amp; Editor PDF Ringan Karya Mas Fuad</title>
+    <meta name="description" content="Rust-PDF v1.1.1 — Aplikasi Windows pembaca dan editor PDF super ringan, cepat, bebas iklan, 100% offline dengan fitur lengkap." />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient-glow"></div>
+
+    <header class="navbar">
+      <div class="container nav-inner">
+        <a href="#" class="brand">
+          <span class="brand-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="9" y1="15" x2="15" y2="15"></line>
+            </svg>
+          </span>
+          <span class="brand-name">Rust-PDF</span>
+          <span class="brand-ver">v1.1.1</span>
+        </a>
+
+        <nav class="nav-links">
+          <a href="#fitur">Fitur</a>
+          <a href="#keunggulan">Keunggulan</a>
+          <a href="#unduh">Unduh</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button id="btn-theme" class="btn-icon" title="Ganti Tema (Light / Dark)" aria-label="Ganti Tema">
+            <svg id="icon-sun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+          <a href="#unduh" class="btn btn-primary btn-sm">Unduh Gratis</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero Section -->
+      <section class="hero container">
+        <div class="hero-pill">WINDOWS 10 &amp; 11 • 100% OFFLINE • TANPA IKLAN</div>
+        <h1>Pembaca &amp; Editor PDF <span class="gradient-text">Super Ringan</span> Dibangun dengan Rust</h1>
+        <p class="hero-sub">
+          Buka dokumen seketika tanpa loading berat, tanpa iklan, dan tanpa layanan latar belakang yang menginstal aplikasi lain. Dilengkapi 15+ alat produktivitas PDF offline dalam paket hanya <strong>6.31 MB</strong>.
+        </p>
+
+        <div class="hero-cta">
+          <a href="#unduh" class="btn btn-primary btn-lg">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            Unduh Rust-PDF v1.1.1
+          </a>
+          <a href="#fitur" class="btn btn-ghost btn-lg">Lihat Semua Fitur</a>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat-card">
+            <span class="stat-val">6.31 MB</span>
+            <span class="stat-lbl">Ukuran Installer</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-val">&lt; 1 Detik</span>
+            <span class="stat-lbl">Waktu Buka Aplikasi</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-val">100% Lokal</span>
+            <span class="stat-lbl">Privasi Dokumen Terjaga</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-val">Dual Mode</span>
+            <span class="stat-lbl">Tema Light &amp; Dark</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- App Preview Mockup -->
+      <section class="container preview-section">
+        <div class="app-mockup">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><span></span><span></span><span></span></div>
+            <div class="mockup-title">Rust-PDF — Dokumen_Laporan.pdf</div>
+            <div class="mockup-badge">PRO</div>
+          </div>
+          <div class="mockup-body">
+            <div class="mockup-sidebar">
+              <div class="mock-thumb active">Hal 1</div>
+              <div class="mock-thumb">Hal 2</div>
+              <div class="mock-thumb">Hal 3</div>
+            </div>
+            <div class="mockup-canvas">
+              <div class="mock-page">
+                <div class="mock-line w-60 title"></div>
+                <div class="mock-line w-90"></div>
+                <div class="mock-line w-85"></div>
+                <div class="mock-line w-70 hl"></div>
+                <div class="mock-line w-95"></div>
+                <div class="mock-line w-50"></div>
+                <div class="mock-sig">Tanda Tangan Digital</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features Grid -->
+      <section id="fitur" class="container section">
+        <div class="section-head">
+          <span class="section-tag">FITUR LENGKAP</span>
+          <h2>Satu Aplikasi untuk Semua Kebutuhan PDF Anda</h2>
+          <p>Semua diproses langsung di komputer Anda dengan mesin PDFium &amp; Rust tanpa mengunggah file ke server mana pun.</p>
+        </div>
+
+        <div class="features-grid">
+          <div class="feat-card">
+            <h3>Multi-Tab Reader Instan</h3>
+            <p>Buka banyak PDF sekaligus dalam satu jendela dengan lazy rendering HiDPI, zoom halus, putar halaman, dan pencarian cepat (Ctrl+F).</p>
+          </div>
+          <div class="feat-card">
+            <h3>Gabung &amp; Pisah PDF</h3>
+            <p>Satukan banyak file PDF dengan urutan kustom (Combine) atau pecah dokumen per halaman dan rentang tertentu (Split).</p>
+          </div>
+          <div class="feat-card">
+            <h3>Kelola Halaman Visual</h3>
+            <p>Extract halaman tertentu, hapus halaman tidak perlu, sisipkan halaman dari PDF lain, putar, dan atur ulang urutan secara visual.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Kompres Ukuran PDF</h3>
+            <p>Kecilkan ukuran dokumen PDF dengan pilihan kompresi Ringan, Sedang, hingga Maksimal untuk kebutuhan kirim email atau unggah.</p>
+          </div>
+          <div class="feat-card">
+            <h3>PDF ↔ Gambar &amp; Ekstrak Teks</h3>
+            <p>Ekspor halaman PDF ke PNG/JPG resolusi tinggi, gabungkan gambar menjadi PDF, atau ekstrak seluruh teks ke file .txt.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Tanda Tangan, Highlight &amp; Watermark</h3>
+            <p>Gambar tanda tangan langsung di Signature Pad, highlight teks permanen, tambah bookmark, nomor halaman, dan watermark kustom.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Lindungi &amp; Buka Kunci PDF</h3>
+            <p>Amankan dokumen penting dengan enkripsi password standar (RC4-128) atau hapus proteksi password dari PDF Anda.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Edit Metadata &amp; Dual Theme</h3>
+            <p>Perbarui Judul, Penulis, Subjek, dan Kata Kunci PDF serta nikmati tampilan Light Mode &amp; Dark Mode sesuai kenyamanan mata.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Comparison Section -->
+      <section id="keunggulan" class="container section">
+        <div class="section-head">
+          <span class="section-tag">KENAPA RUST-PDF?</span>
+          <h2>Ringan di RAM, Bersih Tanpa Gangguan</h2>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-card">
+            <h3>Pembaca PDF Konvensional</h3>
+            <ul>
+              <li>Installer ratusan MB hingga GB</li>
+              <li>Loading awal lambat dan memakan banyak RAM</li>
+              <li>Penuh iklan promosi atau pop-up langganan</li>
+              <li>Sering menjalankan background updater otomatis</li>
+            </ul>
+          </div>
+          <div class="compare-card featured">
+            <h3>Rust-PDF v1.1.1 (Mas Fuad)</h3>
+            <ul>
+              <li>Installer hanya 6.31 MB &amp; tersedia versi portabel</li>
+              <li>Startup instan (&lt; 1 detik) berbasis native Rust</li>
+              <li>100% bebas iklan, bebas bloatware, bebas lisensi berbayar</li>
+              <li>Lengkap dengan 15+ alat edit &amp; keamanan offline</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download Section -->
+      <section id="unduh" class="container section">
+        <div class="download-box">
+          <div class="section-head" style="margin-bottom:24px;">
+            <span class="section-tag">UNDUH SEKARANG</span>
+            <h2>Mulai Gunakan Rust-PDF v1.1.1</h2>
+            <p>Pilih paket Installer untuk penggunaan harian (masuk Start Menu &amp; Default App) atau paket Portabel untuk langsung dijalankan.</p>
+          </div>
+
+          <div class="download-cards">
+            <div class="dl-card primary-dl">
+              <div class="dl-badge">DIREKOMENDASIKAN</div>
+              <h3>Windows Installer (64-bit)</h3>
+              <p class="dl-meta">Rust-PDF_1.1.1_x64-setup.exe • 6.31 MB</p>
+              <p class="dl-desc">Cocok untuk PC/Laptop utama agar bisa klik 2x file PDF langsung terbuka di Rust-PDF.</p>
+              <a id="link-installer" href="https://github.com/fuadshifu/rust-pdf/releases/download/v1.1.1/Rust-PDF_1.1.1_x64-setup.exe" class="btn btn-primary" target="_blank" rel="noopener">
+                Unduh Installer (.exe)
+              </a>
+            </div>
+
+            <div class="dl-card">
+              <div class="dl-badge subtle">PORTABEL</div>
+              <h3>Versi Portabel (ZIP)</h3>
+              <p class="dl-meta">Rust-PDF-v1.1.1-portable.zip • ~12 MB</p>
+              <p class="dl-desc">Tanpa instalasi. Ekstrak folder lalu klik Rust-PDF.exe (pastikan satu folder dengan pdfium.dll).</p>
+              <a id="link-portable" href="https://github.com/fuadshifu/rust-pdf/releases/download/v1.1.1/Rust-PDF-v1.1.1-portable.zip" class="btn btn-ghost" target="_blank" rel="noopener">
+                Unduh Portabel (.zip)
+              </a>
+            </div>
+          </div>
+
+          <p class="sys-req">Persyaratan Sistem: Windows 10 / Windows 11 (64-bit) • WebView2 Runtime (sudah tersedia bawaan di Windows modern).</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>Rust-PDF v1.1.1 • Pembaca &amp; Editor PDF Ringan</span>
+        <span class="footer-brand">Ditenagai oleh Distributed Edge Cloud • Mas Fuad • pdf.masfuad.my.id</span>
+      </div>
+    </footer>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
