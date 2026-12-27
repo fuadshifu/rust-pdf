@@ -80,11 +80,13 @@ jobs:
       - name: Initialize Tauri Android & Bundle PDFium
         run: |
           npx tauri android init --ci
-          curl -fSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-android.tgz" -o /tmp/pdfium-android.tgz
-          mkdir -p /tmp/pdfium-android src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a
-          tar -xzf /tmp/pdfium-android.tgz -C /tmp/pdfium-android
-          cp $(find /tmp/pdfium-android -path "*arm64-v8a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
-          cp $(find /tmp/pdfium-android -path "*armeabi-v7a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so
+          mkdir -p /tmp/pdfium-arm64 /tmp/pdfium-arm src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a
+          curl -fSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-android-arm64.tgz" -o /tmp/pdfium-arm64.tgz
+          curl -fSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-android-arm.tgz" -o /tmp/pdfium-arm.tgz
+          tar -xzf /tmp/pdfium-arm64.tgz -C /tmp/pdfium-arm64
+          tar -xzf /tmp/pdfium-arm.tgz -C /tmp/pdfium-arm
+          cp $(find /tmp/pdfium-arm64 -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
+          cp $(find /tmp/pdfium-arm -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so
       - name: Build & Sign Android APK
         run: |
           npx tauri android build --apk --config src-tauri/tauri.android.conf.json
