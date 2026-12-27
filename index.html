@@ -8,6 +8,28 @@
   </head>
   <body>
     <div id="app">
+      <!-- Mobile Top App Bar (Android / <=768px) -->
+      <header class="mobile-header hidden-desktop" id="mobile-header">
+        <div class="mobile-brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+          </div>
+          <span id="mobile-title" class="mobile-title">Rust-PDF</span>
+        </div>
+        <div class="mobile-header-actions">
+          <button id="m-btn-search" class="btn-icon" aria-label="Cari">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </button>
+          <button id="m-btn-theme" class="btn-icon" aria-label="Ganti Tema">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          </button>
+          <button id="m-btn-open" class="btn btn-primary btn-sm">+ Buka</button>
+        </div>
+      </header>
+
       <!-- Top Title & Tab Bar -->
       <header class="titlebar">
         <div class="brand">
@@ -160,16 +182,44 @@
               </div>
 
               <div class="quick-tools">
+                <button class="quick-tool-btn" data-quick="scan">📷 Scan Dokumen</button>
                 <button class="quick-tool-btn" data-quick="split">✂️ Pisah PDF</button>
                 <button class="quick-tool-btn" data-quick="compress">🗜️ Kompres PDF</button>
-                <button class="quick-tool-btn" data-quick="img2pdf">📷 Gambar ke PDF</button>
-                <button class="quick-tool-btn" data-quick="sign">✍️ Tanda Tangan</button>
+                <button class="quick-tool-btn" data-quick="img2pdf">🖼️ Gambar ke PDF</button>
               </div>
             </div>
           </div>
           <div id="pages-container" class="pages-container hidden"></div>
         </section>
       </main>
+
+      <!-- Mobile Floating Reader Controls -->
+      <div id="mobile-reader-pill" class="mobile-reader-pill hidden">
+        <span id="m-page-indicator">1 / 1</span>
+        <button id="m-zoom-out" class="btn-icon btn-icon-sm">−</button>
+        <button id="m-zoom-in" class="btn-icon btn-icon-sm">+</button>
+        <button id="m-rotate" class="btn-icon btn-icon-sm">↻</button>
+      </div>
+
+      <!-- Mobile Bottom Navigation Bar -->
+      <nav class="mobile-bottom-nav hidden-desktop" id="mobile-bottom-nav">
+        <button class="m-nav-item active" data-mnav="read">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          <span>Baca</span>
+        </button>
+        <button class="m-nav-item" data-mnav="tabs">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span id="m-tabs-label">Tab (0)</span>
+        </button>
+        <button class="m-nav-item" data-mnav="tools">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+          <span>Alat PDF</span>
+        </button>
+        <button class="m-nav-item" data-mnav="menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+          <span>Lainnya</span>
+        </button>
+      </nav>
 
       <!-- Status Bar -->
       <footer class="statusbar">

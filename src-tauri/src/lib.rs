@@ -1,6 +1,7 @@
 mod error;
 mod pdf_engine;
 mod pdf_ops;
+mod scanner;
 #[cfg(test)]
 mod audit_tests;
 
@@ -53,6 +54,26 @@ fn cleanup_temp_pdf(path: String) -> AppResult<()> {
         let _ = std::fs::remove_file(p);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn write_temp_bytes(prefix: String, ext: String, bytes: Vec<u8>) -> AppResult<String> {
+    let dir = std::env::temp_dir().join("rust-pdf-tmp");
+    std::fs::create_dir_all(&dir)?;
+    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let safe_prefix: String = prefix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let safe_ext: String = ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let name = if safe_prefix.is_empty() { "file" } else { &safe_prefix };
+    let extension = if safe_ext.is_empty() { "bin" } else { &safe_ext };
+    let out_path = dir.join(format!("{name}_{n}.{extension}"));
+    std::fs::write(&out_path, &bytes)?;
+    Ok(out_path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -246,6 +267,26 @@ fn protect_pdf(
     pdf_ops::protect_pdf(&source_path, &output_path, &user_password, &owner_password)
 }
 
+#[tauri::command]
+fn process_scan_image(
+    image_bytes: Vec<u8>,
+    corners: Option<[[f32; 2]; 4]>,
+    filter: String,
+    rotation_deg: i32,
+) -> AppResult<Response> {
+    let out = scanner::process_scan_image(&image_bytes, corners, &filter, rotation_deg)?;
+    Ok(Response::new(out))
+}
+
+#[tauri::command]
+fn id_card_to_pdf(
+    front_bytes: Vec<u8>,
+    back_bytes: Vec<u8>,
+    output_path: String,
+) -> AppResult<()> {
+    scanner::id_card_to_pdf(&front_bytes, &back_bytes, &output_path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = PdfEngine::new().expect("Gagal menginisialisasi PDFium engine");
@@ -281,6 +322,7 @@ pub fn run() {
             get_temp_pdf_path,
             save_file_copy,
             cleanup_temp_pdf,
+            write_temp_bytes,
             open_pdf,
             close_pdf,
             render_page,
@@ -302,6 +344,8 @@ pub fn run() {
             get_pdf_metadata,
             save_pdf_metadata,
             protect_pdf,
+            process_scan_image,
+            id_card_to_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("Gagal menjalankan Rust-PDF");

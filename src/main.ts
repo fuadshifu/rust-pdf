@@ -1,4 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -14,9 +15,11 @@ import {
   getPageText,
   getPdfMetadata,
   getTempPdfPath,
+  idCardToPdf,
   imagesToPdf,
   openPdf,
   pdfToImages,
+  processScanImage,
   protectPdf,
   renderPage,
   saveFileCopy,
@@ -28,6 +31,7 @@ import {
   splitPdf,
   takeInitialFile,
   unlockPdf,
+  writeTempBytes,
 } from "./api";
 import type {
   BookmarkInput,
@@ -115,6 +119,10 @@ function flattenBookmarks(items: BookmarkItem[]): BookmarkInput[] {
 }
 
 async function openPdfDialog() {
+  if (!("__TAURI_INTERNALS__" in window)) {
+    toast("Mode Preview Browser: fitur buka file native aktif saat dijalankan di APK Android / EXE Windows.");
+    return;
+  }
   const selected = await open({
     multiple: true,
     filters: [{ name: "PDF Files", extensions: ["pdf"] }],
@@ -126,10 +134,18 @@ async function openPdfDialog() {
   }
 }
 
+async function resolveInputPath(rawPath: string, fallbackExt = "pdf"): Promise<string> {
+  if (!rawPath.startsWith("content://")) return rawPath;
+  const bytes = await readFile(rawPath);
+  const extMatch = rawPath.match(/\.([a-z0-9]+)(?:\?|$)/i);
+  return writeTempBytes("android_pick", extMatch ? extMatch[1] : fallbackExt, bytes);
+}
+
 async function loadPdfPath(
-  path: string,
+  rawPath: string,
   opts?: { isTemp?: boolean; displayName?: string; password?: string }
 ) {
+  const path = await resolveInputPath(rawPath, "pdf");
   const existing = tabs.find(
     (t) => t.info.path.toLowerCase() === path.toLowerCase()
   );
@@ -140,11 +156,16 @@ async function loadPdfPath(
   try {
     statusLeft.textContent = `Membuka ${opts?.displayName ?? path}...`;
     const info = await openPdf(path, opts?.password);
+    let initialZoom = 1.0;
+    if (window.innerWidth <= 768 && info.pages.length > 0) {
+      const baseW = info.pages[0].width_pt * (96 / 72);
+      initialZoom = Math.max(0.35, Math.min(1.5, +((viewport.clientWidth - 20) / baseW).toFixed(2)));
+    }
     const tab: TabState = {
       info,
       isTemp: Boolean(opts?.isTemp),
       displayName: opts?.displayName ?? info.file_name,
-      zoom: 1.0,
+      zoom: initialZoom,
       rotationDeg: 0,
       currentPage: 1,
       pageUrls: new Map(),
@@ -262,6 +283,7 @@ function renderTabsBar() {
 
 function renderActiveDocument() {
   const tab = getActiveTab();
+  $("m-tabs-label").textContent = `Tab (${tabs.length})`;
   if (!tab) {
     welcomeScreen.classList.remove("hidden");
     pagesContainer.classList.add("hidden");
@@ -271,11 +293,16 @@ function renderActiveDocument() {
     totalPagesLabel.textContent = "/ 0";
     statusLeft.textContent = "Siap";
     btnSaveTab.classList.add("hidden");
+    $("mobile-title").textContent = "Rust-PDF";
+    $("mobile-reader-pill").classList.add("hidden");
     return;
   }
 
   welcomeScreen.classList.add("hidden");
   pagesContainer.classList.remove("hidden");
+  $("mobile-title").textContent = tab.displayName;
+  $("mobile-reader-pill").classList.remove("hidden");
+  $("m-page-indicator").textContent = `${tab.currentPage} / ${tab.info.page_count}`;
   zoomLabel.textContent = `${Math.round(tab.zoom * 100)}%`;
   inputPageNum.value = String(tab.currentPage);
   totalPagesLabel.textContent = `/ ${tab.info.page_count}`;
@@ -1020,8 +1047,10 @@ function showToolsHubModal() {
       ],
     },
     {
-      title: "Konversi & Ekstraksi",
+      title: "Scan & Konversi Dokumen",
       items: [
+        { icon: "📸", title: "Scan Dokumen (Kamera)", desc: "Foto kertas, crop 4 sudut, filter Magic Color / B&W.", action: showScannerModal },
+        { icon: "🪪", title: "Scan KTP / Kartu (2-Sisi)", desc: "Gabungkan foto depan & belakang kartu dalam 1 A4.", action: showIdCardScanModal },
         { icon: "🖼️", title: "PDF ke Gambar", desc: "Konversi setiap halaman PDF menjadi PNG atau JPG.", action: showPdfToImagesModal },
         { icon: "📷", title: "Gambar ke PDF", desc: "Gabungkan gambar JPG/PNG/WebP menjadi 1 file PDF.", action: showImagesToPdfModal },
         { icon: "📝", title: "Ekstrak Teks (.txt)", desc: "Simpan seluruh teks di dalam PDF ke file teks.", action: runExtractText },
@@ -1070,6 +1099,307 @@ function showToolsHubModal() {
   closeBtn.onclick = closeModal;
 
   openModal("Pusat Alat PDF — Rust-PDF", wrap, [closeBtn]);
+}
+
+// Feature: Document Scanner (Camera + 4-Corner Perspective Crop + Filters)
+function showScannerModal() {
+  const scannedPaths: string[] = [];
+  const scannedUrls: string[] = [];
+  let rawBytes: Uint8Array | null = null;
+  let loadedImg: HTMLImageElement | null = null;
+  let rotationDeg = 0;
+  let corners: [[number, number], [number, number], [number, number], [number, number]] = [
+    [0.06, 0.06],
+    [0.94, 0.06],
+    [0.94, 0.94],
+    [0.06, 0.94],
+  ];
+  let activeHandle = -1;
+
+  const wrap = document.createElement("div");
+  wrap.style.display = "flex";
+  wrap.style.flexDirection = "column";
+  wrap.style.gap = "10px";
+
+  const topBtns = document.createElement("div");
+  topBtns.style.display = "flex";
+  topBtns.style.flexWrap = "wrap";
+  topBtns.style.gap = "8px";
+
+  const camInput = document.createElement("input");
+  camInput.type = "file";
+  camInput.accept = "image/*";
+  camInput.setAttribute("capture", "environment");
+  camInput.className = "hidden";
+
+  const galInput = document.createElement("input");
+  galInput.type = "file";
+  galInput.accept = "image/*";
+  galInput.className = "hidden";
+
+  const btnCam = document.createElement("button");
+  btnCam.className = "btn btn-primary btn-xs";
+  btnCam.textContent = "📷 Ambil Foto (Kamera)";
+  btnCam.onclick = () => camInput.click();
+
+  const btnGal = document.createElement("button");
+  btnGal.className = "btn btn-ghost btn-xs";
+  btnGal.textContent = "🖼️ Pilih Foto dari Galeri";
+  btnGal.onclick = () => galInput.click();
+
+  const filterSelect = document.createElement("select");
+  filterSelect.style.padding = "5px 8px";
+  filterSelect.style.borderRadius = "7px";
+  filterSelect.style.background = "var(--bg-input)";
+  filterSelect.style.color = "var(--text-primary)";
+  filterSelect.style.border = "1px solid var(--border)";
+  filterSelect.innerHTML = `
+    <option value="magic" selected>Filter: Magic Color</option>
+    <option value="bw">Filter: Hitam Putih (Scan)</option>
+    <option value="grayscale">Filter: Grayscale</option>
+    <option value="original">Filter: Original</option>
+  `;
+
+  const btnRot = document.createElement("button");
+  btnRot.className = "btn btn-ghost btn-xs";
+  btnRot.textContent = "↻ Putar 90°";
+
+  topBtns.append(camInput, galInput, btnCam, btnGal, filterSelect, btnRot);
+
+  const stage = document.createElement("div");
+  stage.className = "scan-stage";
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = 320;
+  stage.appendChild(canvas);
+  const ctx = canvas.getContext("2d")!;
+
+  const drawStage = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!loadedImg) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "13px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Ambil foto dokumen atau pilih dari galeri untuk mulai scan", canvas.width / 2, canvas.height / 2);
+      return;
+    }
+    ctx.drawImage(loadedImg, 0, 0, canvas.width, canvas.height);
+    const pts = corners.map(([nx, ny]) => [nx * canvas.width, ny * canvas.height]);
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.stroke();
+
+    pts.forEach(([px, py], i) => {
+      ctx.fillStyle = i === activeHandle ? "#f59e0b" : "#3b82f6";
+      ctx.beginPath();
+      ctx.arc(px, py, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+  };
+  drawStage();
+
+  const loadSelectedFile = async (file: File) => {
+    const ab = await file.arrayBuffer();
+    rawBytes = new Uint8Array(ab);
+    rotationDeg = 0;
+    corners = [
+      [0.06, 0.06],
+      [0.94, 0.06],
+      [0.94, 0.94],
+      [0.06, 0.94],
+    ];
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      loadedImg = img;
+      const maxW = 480;
+      const maxH = 340;
+      const ratio = Math.min(maxW / img.width, maxH / img.height);
+      canvas.width = Math.max(160, Math.round(img.width * ratio));
+      canvas.height = Math.max(160, Math.round(img.height * ratio));
+      drawStage();
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
+
+  camInput.onchange = () => {
+    if (camInput.files?.[0]) loadSelectedFile(camInput.files[0]);
+  };
+  galInput.onchange = () => {
+    if (galInput.files?.[0]) loadSelectedFile(galInput.files[0]);
+  };
+  btnRot.onclick = () => {
+    if (!loadedImg) return;
+    rotationDeg = (rotationDeg + 90) % 360;
+    toast(`Rotasi disetel ${rotationDeg}° saat diproses`);
+  };
+
+  canvas.onpointerdown = (e) => {
+    if (!loadedImg) return;
+    const r = canvas.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / r.width;
+    const ny = (e.clientY - r.top) / r.height;
+    let best = -1;
+    let bestDist = 0.09;
+    corners.forEach(([cx, cy], idx) => {
+      const d = Math.hypot(cx - nx, cy - ny);
+      if (d < bestDist) {
+        bestDist = d;
+        best = idx;
+      }
+    });
+    activeHandle = best;
+    drawStage();
+  };
+  canvas.onpointermove = (e) => {
+    if (activeHandle === -1) return;
+    const r = canvas.getBoundingClientRect();
+    corners[activeHandle] = [
+      Math.max(0.01, Math.min(0.99, (e.clientX - r.left) / r.width)),
+      Math.max(0.01, Math.min(0.99, (e.clientY - r.top) / r.height)),
+    ];
+    drawStage();
+  };
+  canvas.onpointerup = () => {
+    activeHandle = -1;
+    drawStage();
+  };
+
+  const thumbsRow = document.createElement("div");
+  thumbsRow.className = "scan-thumbs-row";
+
+  const renderThumbs = () => {
+    thumbsRow.innerHTML = "";
+    scannedUrls.forEach((u, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "scan-thumb-chip";
+      const im = document.createElement("img");
+      im.src = u;
+      const del = document.createElement("button");
+      del.textContent = "✕";
+      del.onclick = () => {
+        URL.revokeObjectURL(u);
+        scannedUrls.splice(idx, 1);
+        scannedPaths.splice(idx, 1);
+        renderThumbs();
+      };
+      chip.append(im, del);
+      thumbsRow.appendChild(chip);
+    });
+  };
+
+  const btnAddPage = document.createElement("button");
+  btnAddPage.className = "btn btn-accent btn-xs";
+  btnAddPage.textContent = "✓ Proses & Tambah ke Halaman Scan";
+  btnAddPage.onclick = async () => {
+    if (!rawBytes) return toast("Ambil atau pilih foto terlebih dahulu.", true);
+    if (!("__TAURI_INTERNALS__" in window)) {
+      toast("Pemrosesan scan Rust aktif di aplikasi Android/Windows native.");
+      return;
+    }
+    try {
+      const filter = filterSelect.value as "original" | "magic" | "grayscale" | "bw";
+      const outBytes = await processScanImage(rawBytes, corners, filter, rotationDeg);
+      const savedPath = await writeTempBytes("scan_page", "jpg", outBytes);
+      scannedPaths.push(savedPath);
+      scannedUrls.push(URL.createObjectURL(new Blob([new Uint8Array(outBytes)], { type: "image/jpeg" })));
+      renderThumbs();
+      toast(`Halaman ke-${scannedPaths.length} berhasil di-scan!`);
+    } catch (err) {
+      toast(`Gagal memproses scan: ${err}`, true);
+    }
+  };
+
+  wrap.append(topBtns, stage, btnAddPage, thumbsRow);
+
+  const makeTempBtn = document.createElement("button");
+  makeTempBtn.className = "btn btn-primary";
+  makeTempBtn.textContent = "Buat PDF (Tab Baru)";
+  makeTempBtn.onclick = async () => {
+    if (!scannedPaths.length) return toast("Tambahkan minimal 1 halaman hasil scan.", true);
+    try {
+      const tempPath = await getTempPdfPath("ScanDokumen");
+      await imagesToPdf(scannedPaths, tempPath, { page_size: "a4", orientation: "auto", margin_pt: 16 });
+      closeModal();
+      await loadPdfPath(tempPath, { isTemp: true, displayName: "Scan_Dokumen.pdf" });
+      toast(`PDF hasil scan (${scannedPaths.length} hal) dibuka!`);
+    } catch (err) {
+      toast(`Gagal membuat PDF scan: ${err}`, true);
+    }
+  };
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.textContent = "Tutup";
+  cancelBtn.onclick = () => {
+    scannedUrls.forEach((u) => URL.revokeObjectURL(u));
+    closeModal();
+  };
+
+  openModal("Scan Dokumen (Kamera & Crop 4 Sudut)", wrap, [cancelBtn, makeTempBtn]);
+}
+
+// Feature: ID Card / KTP 2-in-1 A4 Scanner
+function showIdCardScanModal() {
+  let frontBytes: Uint8Array | null = null;
+  let backBytes: Uint8Array | null = null;
+
+  const form = document.createElement("div");
+  form.className = "form-grid";
+  form.innerHTML = `
+    <div class="form-field">
+      <label>Sisi Depan KTP / Kartu</label>
+      <input id="id-front" type="file" accept="image/*" capture="environment" />
+    </div>
+    <div class="form-field">
+      <label>Sisi Belakang KTP / Kartu</label>
+      <input id="id-back" type="file" accept="image/*" capture="environment" />
+    </div>
+  `;
+
+  (form.querySelector("#id-front") as HTMLInputElement).onchange = async (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) frontBytes = new Uint8Array(await f.arrayBuffer());
+  };
+  (form.querySelector("#id-back") as HTMLInputElement).onchange = async (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) backBytes = new Uint8Array(await f.arrayBuffer());
+  };
+
+  const goBtn = document.createElement("button");
+  goBtn.className = "btn btn-primary";
+  goBtn.textContent = "Gabung ke 1 Halaman A4 (Tab Baru)";
+  goBtn.onclick = async () => {
+    if (!frontBytes || !backBytes) return toast("Pilih/foto sisi depan dan sisi belakang.", true);
+    if (!("__TAURI_INTERNALS__" in window)) {
+      toast("Fitur Scan KTP aktif di aplikasi Android/Windows native.");
+      return;
+    }
+    try {
+      const tempPath = await getTempPdfPath("ScanKTP");
+      await idCardToPdf(frontBytes, backBytes, tempPath);
+      closeModal();
+      await loadPdfPath(tempPath, { isTemp: true, displayName: "Scan_Kartu_2Sisi.pdf" });
+      toast("PDF KTP 2-Sisi berhasil dibuat!");
+    } catch (err) {
+      toast(`Gagal membuat PDF KTP: ${err}`, true);
+    }
+  };
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.textContent = "Batal";
+  cancelBtn.onclick = closeModal;
+
+  openModal("Scan KTP / Kartu Identitas (2-in-1 A4)", form, [cancelBtn, goBtn]);
 }
 
 async function showSplitModal() {
@@ -1646,10 +1976,132 @@ $("btn-theme-toggle").onclick = () => {
 document.querySelectorAll(".quick-tool-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const action = (btn as HTMLElement).dataset.quick;
-    if (action === "split") showSplitModal();
+    if (action === "scan") showScannerModal();
+    else if (action === "split") showSplitModal();
     else if (action === "compress") showCompressModal();
     else if (action === "img2pdf") showImagesToPdfModal();
     else if (action === "sign") showSignModal();
+  });
+});
+
+// Mobile / Android UI Controls
+function showMobileTabsSheet() {
+  const list = document.createElement("div");
+  list.className = "file-list";
+  if (!tabs.length) {
+    list.innerHTML = `<p style="color:var(--text-secondary);">Belum ada file PDF yang terbuka.</p>`;
+  } else {
+    tabs.forEach((t) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      row.style.cursor = "pointer";
+      if (t.info.doc_id === activeTabId) row.style.borderColor = "var(--accent)";
+      row.onclick = () => {
+        switchTab(t.info.doc_id);
+        closeModal();
+      };
+      const lbl = document.createElement("span");
+      lbl.textContent = `${t.isTemp ? "[TEMP] " : ""}${t.displayName} (${t.info.page_count} hal)`;
+      const closeBtn = document.createElement("button");
+      closeBtn.className = "btn-icon";
+      closeBtn.textContent = "✕";
+      closeBtn.onclick = (e) => {
+        e.stopPropagation();
+        removeTab(t.info.doc_id);
+        closeModal();
+        if (tabs.length) showMobileTabsSheet();
+      };
+      row.append(lbl, closeBtn);
+      list.appendChild(row);
+    });
+  }
+  const openNew = document.createElement("button");
+  openNew.className = "btn btn-primary";
+  openNew.textContent = "+ Buka PDF Baru";
+  openNew.onclick = () => {
+    closeModal();
+    openPdfDialog();
+  };
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.textContent = "Tutup";
+  cancelBtn.onclick = closeModal;
+  openModal(`Tab Terbuka (${tabs.length})`, list, [cancelBtn, openNew]);
+}
+
+function showMobileMenuSheet() {
+  const grid = document.createElement("div");
+  grid.className = "tools-grid";
+  const items: Array<{ icon: string; title: string; fn: () => void }> = [
+    { icon: "⊞", title: "Kelola Halaman", fn: showOrganizeModal },
+    { icon: "💧", title: "Watermark", fn: showWatermarkModal },
+    { icon: "🖍️", title: "Highlight", fn: () => btnModeHighlight.click() },
+    { icon: "💾", title: "Simpan PDF", fn: saveActiveTab },
+    { icon: "🖨️", title: "Cetak PDF", fn: printActivePdf },
+    { icon: "🔄", title: "Cek Pembaruan", fn: checkForUpdates },
+  ];
+  items.forEach((it) => {
+    const b = document.createElement("button");
+    b.className = "tool-tile";
+    b.innerHTML = `<div class="tool-tile-icon">${it.icon}</div><div class="tool-tile-title">${it.title}</div>`;
+    b.onclick = () => {
+      closeModal();
+      it.fn();
+    };
+    grid.appendChild(b);
+  });
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "btn btn-ghost";
+  closeBtn.textContent = "Tutup";
+  closeBtn.onclick = closeModal;
+  openModal("Menu Lainnya", grid, [closeBtn]);
+}
+
+function showMobileSearchSheet() {
+  const tab = getActiveTab();
+  if (!tab) return toast("Buka file PDF terlebih dahulu.", true);
+  const form = document.createElement("div");
+  form.className = "form-field";
+  form.innerHTML = `<label>Cari teks di dalam dokumen</label><input id="m-search-in" type="text" placeholder="Ketik kata kunci..." />`;
+  const inp = form.querySelector("#m-search-in") as HTMLInputElement;
+  inp.value = inputSearch.value;
+  const goBtn = document.createElement("button");
+  goBtn.className = "btn btn-primary";
+  goBtn.textContent = "Cari";
+  goBtn.onclick = async () => {
+    inputSearch.value = inp.value;
+    closeModal();
+    await runSearch();
+    if (tab.searchMatches.length) {
+      toast(`Ditemukan ${tab.searchMatches.length} hasil`);
+    } else if (inp.value.trim()) {
+      toast("Teks tidak ditemukan.", true);
+    }
+  };
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "btn btn-ghost";
+  closeBtn.textContent = "Batal";
+  closeBtn.onclick = closeModal;
+  openModal("Cari Teks", form, [closeBtn, goBtn]);
+  setTimeout(() => inp.focus(), 50);
+}
+
+$("m-btn-open").onclick = openPdfDialog;
+$("m-btn-theme").onclick = () => $("btn-theme-toggle").click();
+$("m-btn-search").onclick = showMobileSearchSheet;
+$("m-zoom-in").onclick = () => $("btn-zoom-in").click();
+$("m-zoom-out").onclick = () => $("btn-zoom-out").click();
+$("m-rotate").onclick = () => $("btn-rotate-right").click();
+
+document.querySelectorAll(".m-nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".m-nav-item").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const nav = (btn as HTMLElement).dataset.mnav;
+    if (nav === "tabs") showMobileTabsSheet();
+    else if (nav === "tools") showToolsHubModal();
+    else if (nav === "menu") showMobileMenuSheet();
+    else closeModal();
   });
 });
 
@@ -1830,11 +2282,15 @@ async function checkForUpdates() {
   }
 }
 
-getVersion()
-  .then((v) => {
-    $("app-version-label").textContent = `v${v}`;
-  })
-  .catch(() => {});
+if ("__TAURI_INTERNALS__" in window) {
+  getVersion()
+    .then((v) => {
+      $("app-version-label").textContent = `v${v}`;
+    })
+    .catch(() => {});
+} else {
+  $("app-version-label").textContent = "v1.0.0";
+}
 
 $("btn-check-update").onclick = checkForUpdates;
 btnSaveTab.onclick = saveActiveTab;
@@ -1992,27 +2448,27 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Tauri native drag-and-drop
-getCurrentWebview()
-  .onDragDropEvent(async (event) => {
-    if (event.payload.type === "drop") {
-      for (const path of event.payload.paths) {
-        if (path.toLowerCase().endsWith(".pdf")) {
-          await loadPdfPath(path);
+// Tauri native drag-and-drop & startup hooks (only inside Tauri runtime)
+if ("__TAURI_INTERNALS__" in window) {
+  getCurrentWebview()
+    .onDragDropEvent(async (event) => {
+      if (event.payload.type === "drop") {
+        for (const path of event.payload.paths) {
+          if (path.toLowerCase().endsWith(".pdf")) {
+            await loadPdfPath(path);
+          }
         }
       }
-    }
-  })
-  .catch(() => {});
+    })
+    .catch(() => {});
 
-// Open PDF passed via Windows Explorer ("Open with" / double-click)
-takeInitialFile()
-  .then((path) => {
-    if (path) loadPdfPath(path);
-  })
-  .catch(() => {});
+  takeInitialFile()
+    .then((path) => {
+      if (path) loadPdfPath(path);
+    })
+    .catch(() => {});
 
-// Open subsequent PDFs in a new tab of the same window (Single Instance)
-listen<string>("open-pdf-external", (event) => {
-  if (event.payload) loadPdfPath(event.payload);
-}).catch(() => {});
+  listen<string>("open-pdf-external", (event) => {
+    if (event.payload) loadPdfPath(event.payload);
+  }).catch(() => {});
+}

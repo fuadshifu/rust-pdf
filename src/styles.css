@@ -973,3 +973,276 @@ kbd {
     height: auto !important;
   }
 }
+
+/* Mobile / Android Native UI/UX */
+.hidden-desktop {
+  display: none !important;
+}
+
+.mobile-reader-pill {
+  display: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 960px) {
+  .hidden-desktop {
+    display: flex !important;
+  }
+
+  .titlebar,
+  .toolbar,
+  .sidebar,
+  .statusbar {
+    display: none !important;
+  }
+
+  .mobile-header {
+    height: calc(54px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 14px 0;
+    background: var(--bg-titlebar);
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .mobile-title {
+    font-weight: 700;
+    font-size: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .mobile-header-actions .btn-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .mobile-header-actions .btn-sm {
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .pages-container {
+    padding: 12px 8px 88px;
+    gap: 12px;
+  }
+
+  .welcome-screen {
+    padding: 16px;
+    align-items: flex-start;
+    overflow-y: auto;
+  }
+
+  .welcome-card {
+    padding: 22px 16px;
+    border-radius: 18px;
+  }
+
+  .welcome-card h1 {
+    font-size: 26px;
+  }
+
+  .welcome-actions {
+    flex-direction: column;
+  }
+
+  .welcome-actions .btn {
+    width: 100%;
+    padding: 12px;
+    font-size: 14px;
+  }
+
+  .welcome-shortcuts {
+    display: none;
+  }
+
+  .quick-tools {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .quick-tool-btn {
+    padding: 14px 10px;
+    font-size: 13px;
+    border-radius: 12px;
+  }
+
+  .mobile-reader-pill {
+    display: flex;
+    position: fixed;
+    right: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    z-index: 30;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 99px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-card);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .mobile-bottom-nav {
+    height: calc(62px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--bg-titlebar);
+    border-top: 1px solid var(--border);
+    align-items: stretch;
+    justify-content: space-around;
+    flex-shrink: 0;
+  }
+
+  .m-nav-item {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .m-nav-item.active {
+    color: var(--accent);
+  }
+
+  /* Android Bottom Sheet Modals */
+  .modal-backdrop {
+    align-items: flex-end;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 88vh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+  }
+
+  .modal-footer .btn {
+    flex: 1;
+    min-width: 120px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-field input,
+  .form-field select {
+    font-size: 16px;
+    padding: 10px 12px;
+  }
+
+  .tools-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .toast-container {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    left: 14px;
+    right: 14px;
+  }
+}
+
+/* Document Scanner 4-Corner Crop Canvas */
+.scan-stage {
+  position: relative;
+  width: 100%;
+  max-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.scan-stage canvas {
+  max-width: 100%;
+  max-height: 350px;
+  display: block;
+  touch-action: none;
+}
+
+.scan-thumbs-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.scan-thumb-chip {
+  position: relative;
+  width: 68px;
+  height: 88px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+}
+
+.scan-thumb-chip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-thumb-chip button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 10px;
+  cursor: pointer;
+}
