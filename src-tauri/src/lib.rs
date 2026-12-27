@@ -14,7 +14,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::Response;
-use tauri::{Emitter, Manager, State};
+#[cfg(desktop)]
+use tauri::{Emitter, Manager};
+use tauri::State;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -251,8 +253,10 @@ pub fn run() {
         .skip(1)
         .find(|arg| arg.to_lowercase().ends_with(".pdf") && Path::new(arg).exists());
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -264,7 +268,10 @@ pub fn run() {
             {
                 let _ = app.emit("open-pdf-external", pdf_path.clone());
             }
-        }))
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(engine)
