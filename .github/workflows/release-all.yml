@@ -40,8 +40,7 @@ jobs:
       - name: Download PDFium for macOS (${{ matrix.target }})
         run: |
           mkdir -p src-tauri/resources
-          URL=$(curl -s https://api.github.com/repos/bblanchon/pdfium-binaries/releases/latest | grep "browser_download_url.*${{ matrix.pdfium_asset }}" | cut -d '"' -f 4)
-          curl -L "$URL" -o /tmp/pdfium.tgz
+          curl -fSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/${{ matrix.pdfium_asset }}" -o /tmp/pdfium.tgz
           tar -xzf /tmp/pdfium.tgz -C /tmp lib/libpdfium.dylib
           cp /tmp/lib/libpdfium.dylib src-tauri/resources/libpdfium.dylib
       - name: Build macOS DMG
@@ -81,19 +80,21 @@ jobs:
       - name: Initialize Tauri Android & Bundle PDFium
         run: |
           npx tauri android init --ci
-          URL=$(curl -s https://api.github.com/repos/bblanchon/pdfium-binaries/releases/latest | grep "browser_download_url.*pdfium-android.tgz" | cut -d '"' -f 4)
-          curl -L "$URL" -o /tmp/pdfium-android.tgz
+          curl -fSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-android.tgz" -o /tmp/pdfium-android.tgz
           mkdir -p /tmp/pdfium-android src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a
           tar -xzf /tmp/pdfium-android.tgz -C /tmp/pdfium-android
-          cp /tmp/pdfium-android/arm64-v8a/lib/libpdfium.so src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so || cp $(find /tmp/pdfium-android -path "*arm64-v8a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
-          cp /tmp/pdfium-android/armeabi-v7a/lib/libpdfium.so src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so || cp $(find /tmp/pdfium-android -path "*armeabi-v7a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so
-      - name: Build Android APK
-        run: npx tauri android build --apk --config src-tauri/tauri.android.conf.json
+          cp $(find /tmp/pdfium-android -path "*arm64-v8a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
+          cp $(find /tmp/pdfium-android -path "*armeabi-v7a*" -name "libpdfium.so" | head -n 1) src-tauri/gen/android/app/src/main/jniLibs/armeabi-v7a/libpdfium.so
+      - name: Build & Sign Android APK
+        run: |
+          npx tauri android build --apk --config src-tauri/tauri.android.conf.json
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          keytool -genkey -v -keystore /tmp/rustpdf.jks -alias rustpdf -keyalg RSA -keysize 2048 -validity 10000 -storepass rustpdf123 -keypass rustpdf123 -dname "CN=Mas Fuad, O=Rust-PDF, C=ID"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | head -n 1)
+          "$APKSIGNER" sign --ks /tmp/rustpdf.jks --ks-pass pass:rustpdf123 --out /tmp/Rust-PDF_1.0.0_universal.apk "$APK"
       - name: Upload APK to Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          cp "$APK" /tmp/Rust-PDF_1.0.0_universal.apk
           gh release upload "$TAG" /tmp/Rust-PDF_1.0.0_universal.apk --clobber
