@@ -1,19 +1,19 @@
-# Rust-PDF v1.0.0.0
+# Rust-PDF v1.0.0
 
 Pembaca & Editor PDF lintas-platform yang super ringan, instan, bebas iklan, dan 100% offline.  
 **Dikembangkan oleh Mas Fuad** • [pdf.masfuad.my.id](https://pdf.masfuad.my.id)
 
 ---
 
-## Unduh Rilis Terbaru (`v1.0.0.0`)
+## Unduh Rilis Terbaru (`v1.0.0`)
 
 | Platform | Paket | Keterangan |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | [Rust-PDF_1.0.0_x64-setup.exe](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0.0/Rust-PDF_1.0.0_x64-setup.exe) | Installer dengan asosiasi file `.pdf` |
-| **Windows Portabel** | [Rust-PDF-v1.0.0-portable.zip](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0.0/Rust-PDF-v1.0.0-portable.zip) | Langsung jalan tanpa instalasi |
-| **macOS Apple Silicon** | [Rust-PDF_1.0.0_aarch64.dmg](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0.0/Rust-PDF_1.0.0_aarch64.dmg) | Native ARM64 (M1–M4) |
-| **macOS Intel** | [Rust-PDF_1.0.0_x64.dmg](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0.0/Rust-PDF_1.0.0_x64.dmg) | Prosesor Intel x86_64 |
-| **Android** | [Rust-PDF_1.0.0_universal.apk](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0.0/Rust-PDF_1.0.0_universal.apk) | Universal (`arm64-v8a` & `armeabi-v7a`) |
+| **Windows (64-bit)** | [Rust-PDF_1.0.0_x64-setup.exe](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0/Rust-PDF_1.0.0_x64-setup.exe) | Installer dengan asosiasi file `.pdf` |
+| **Windows Portabel** | [Rust-PDF-v1.0.0-portable.zip](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0/Rust-PDF-v1.0.0-portable.zip) | Langsung jalan tanpa instalasi |
+| **macOS Apple Silicon** | [Rust-PDF_1.0.0_aarch64.dmg](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0/Rust-PDF_1.0.0_aarch64.dmg) | Native ARM64 (M1–M4) |
+| **macOS Intel** | [Rust-PDF_1.0.0_x64.dmg](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0/Rust-PDF_1.0.0_x64.dmg) | Prosesor Intel x86_64 |
+| **Android** | [Rust-PDF_1.0.0_universal.apk](https://github.com/fuadshifu/rust-pdf/releases/download/v1.0.0/Rust-PDF_1.0.0_universal.apk) | Universal (`arm64-v8a` & `armeabi-v7a`) |
 
 ---
 

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0.0)"
+        description: "Release tag (e.g. v1.0.0)"
         required: true
-        default: "v1.0.0.0"
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -66,10 +66,11 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
-      - uses: android-actions/setup-android@v3
       - name: Install Android NDK & Rust targets
         run: |
-          sdkmanager "ndk;27.2.12479018" "platforms;android-34" "build-tools;34.0.0"
+          SDK_MGR=$(find "$ANDROID_HOME/cmdline-tools" -name "sdkmanager" | head -n 1)
+          yes | "$SDK_MGR" --licenses > /dev/null || true
+          "$SDK_MGR" "ndk;27.2.12479018" "platforms;android-34" "build-tools;34.0.0"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
       - uses: dtolnay/rust-toolchain@stable
